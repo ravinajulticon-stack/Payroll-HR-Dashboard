@@ -547,6 +547,7 @@ body {
 .ts-grid-table th{ line-height:1.3; }
 .ts-grid-table td input{ width:48px; text-align:center; padding:5px 4px; }
 .ts-grid-table td.ts-weekend{ background:rgba(0,0,0,0.02); }
+.ts-grid-table th.ts-weekend{ background:#efe9ff; color:#5b2fd0; } .ts-grid-table td.ts-weekend{ background:#f8f5ff; }
 .ts-leave-badge{ position:absolute; bottom:1px; left:1px; right:1px; font-size:8px; font-weight:700; padding:1px 2px; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; pointer-events:none; }
 .ts-leave-paid{ background:rgba(48,209,88,0.18); color:#248a3d; }
 .ts-leave-unpaid{ background:rgba(255,159,10,0.18); color:#a35b00; }
@@ -2705,9 +2706,10 @@ function renderTimesheetGrid(){
   const periodInput = document.getElementById('tsGridPeriodInput');
   if(!periodInput.value) periodInput.value = tsSelectedPeriod;
 
-  const days = weekdaysInPeriod(tsSelectedPeriod);
+  const days = gridDaysInPeriod(tsSelectedPeriod);
+  const nWk = days.filter(d => !d.weekend).length;
   const rangeLabel = document.getElementById('tsGridRangeLabel');
-  if(rangeLabel) rangeLabel.textContent = days.length ? `${fmtPeriodLabel(tsSelectedPeriod + '-01')} \u00b7 ${days.length} weekdays` : '';
+  if(rangeLabel) rangeLabel.textContent = days.length ? `${fmtPeriodLabel(tsSelectedPeriod + '-01')} \u00b7 ${nWk} weekdays` + (days.length > nWk ? ' \u00b7 weekends = overtime' : '') : '';
 
   // Period start = 11th of the month before tsSelectedPeriod (e.g. Sep 2026 → Aug 11 2026)
   const [tsPY, tsPM] = tsSelectedPeriod.split('-').map(Number);
@@ -2738,7 +2740,7 @@ function renderTimesheetGrid(){
     const hol = holidayName[d.date];
     return hol
       ? `<th class="ts-holiday" title="Public Holiday \u2014 ${String(hol).replace(/"/g,'&quot;')}"><span class="ts-grid-day-name">${d.dayName}</span><span class="ts-grid-day-num">${d.monthShort} ${d.dayNum}</span><span class="ts-hol-tag">Holiday</span></th>`
-      : `<th><span class="ts-grid-day-name">${d.dayName}</span><span class="ts-grid-day-num">${d.monthShort} ${d.dayNum}</span></th>`;
+      : `<th${d.weekend ? ' class="ts-weekend" title="Weekend \u2014 all hours are overtime"' : ''}><span class="ts-grid-day-name">${d.dayName}</span><span class="ts-grid-day-num">${d.monthShort} ${d.dayNum}</span></th>`;
   }).join('');
 
   const bodyRows = employees.map(emp => {
@@ -2755,7 +2757,7 @@ function renderTimesheetGrid(){
         const abbrev = leave.leave_type.split(' ').map(w => w[0]).join('').toUpperCase();
         return `<div class="ts-leave-badge ${info.paid ? 'ts-leave-paid' : 'ts-leave-unpaid'}" title="${leave.leave_type} \u2014 ${fmtHrs(parseFloat(leave.hours)||0)}h${leave.note ? ': ' + leave.note.replace(/"/g,'&quot;') : ''}">${abbrev} ${fmtHrs(parseFloat(leave.hours)||0)}h</div>`;
       })() : '';
-      const holCls = holidayName[d.date] ? ' class="ts-holiday"' : '';
+      const holCls = holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '');
       const phBadge = holidayAutoHrs(emp, d.date, entry, leave) ? `<div class="ts-leave-badge ts-leave-paid" title="Public Holiday \u2014 paid 8h automatically. Enter hours only if they worked it (Double Pay).">PH 8h</div>` : '';
       if(entry && entry.source === 'clock') return `<td${holCls}><input class="ts-clock-in" type="number" value="${val}" readonly title="From clock-in (approved overtime only). To change, edit the shift in My Timesheet \u2192 My Team.">${badge}${phBadge}</td>`;
       return `<td${holCls}><input type="number" step="0.5" min="0" placeholder="\u2014" value="${val}" onchange="updateTimesheetHours('${emp.id}','${d.date}',this.value)">${badge}${phBadge}</td>`;
@@ -2822,7 +2824,30 @@ function leaveTypeInfo(name){ return LEAVE_TYPES.find(t => t.name === name) || {
 // Overtime for one day: hours worked plus paid leave over 8 (e.g. 6.00 worked + 3.00 Personal Leave = 1.00 OT).
 // Unpaid leave never counts. Clock-in days only carry APPROVED overtime in hours_worked (the database sends
 // clock hours + paid leave over 8 for approval first), so the same rule gives approved OT only.
+// Weekend shifts are all overtime from this date (clock-ins need approval first, like any OT)
+const WEEKEND_OT_FROM = '2026-11-11';
+function isWeekendOt(dateStr){
+  const dow = new Date(dateStr + 'T00:00:00').getDay();
+  return (dow === 0 || dow === 6) && dateStr >= WEEKEND_OT_FROM;
+}
+// Weekend overtime hours in a pay period (Pay Run only walks Mon-Fri, so weekends are added on top)
+function weekendOtHours(employeeId, periodStr){
+  const b = periodBounds(periodStr), from = isoLocal(b.start), to = isoLocal(b.end);
+  return TIMESHEET_ENTRIES.filter(t => t.employee_id === employeeId && t.work_date >= from && t.work_date <= to && isWeekendOt(t.work_date))
+    .reduce((a, t) => a + (parseFloat(t.hours_worked) || 0), 0);
+}
+// Days shown in the Timesheet grid: Mon-Fri, plus Sat/Sun once weekend overtime applies
+function gridDaysInPeriod(periodStr){
+  const b = periodBounds(periodStr), out = [], cur = new Date(b.start);
+  while(cur <= b.end){
+    const ds = isoLocal(cur), dow = cur.getDay();
+    if((dow >= 1 && dow <= 5) || isWeekendOt(ds)) out.push({ date: ds, dayName: cur.toLocaleDateString('en-US', { weekday: 'short' }), monthShort: cur.toLocaleDateString('en-US', { month: 'short' }), dayNum: cur.getDate(), weekend: dow === 0 || dow === 6 });
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
+}
 function dayOtHours(employeeId, dateStr, workedHrs, source){
+  if(isWeekendOt(dateStr)) return Math.round((workedHrs || 0) * 100) / 100;
   const lv = leaveOn(employeeId, dateStr), info = lv ? leaveTypeInfo(lv.leave_type) : null;
   const paid = (info && info.paid) ? (parseFloat(lv.hours) || 0) : 0;
   return Math.max(0, Math.round(((workedHrs || 0) + paid - 8) * 100) / 100);
@@ -5341,6 +5366,7 @@ async function markAsPaid(empId){
     const unpaidHrs=(info&&!info.paid)?(parseFloat(leave.hours)||0):0;
     regularHours+=Math.min(workedHrs+paidHrs+holidayAutoHrs(emp,d.date,entry,leave),8); unpaidLeaveHours+=unpaidHrs;
   });
+  totalOt+=weekendOtHours(emp.id,pay202SelectedPeriod);
   const standardHours=days.length*8;
   const hourlyRate=basicRate*12/52/40;
   const blankHours=Math.max(0,standardHours-regularHours-unpaidLeaveHours);
@@ -5861,6 +5887,7 @@ function renderPay202(){
       regularHours     += Math.min(workedHrs + paidLeaveHrs + holidayAutoHrs(emp, d.date, entry, leave), 8);
       unpaidLeaveHours += unpaidLeaveHrs;
     });
+    totalOt += weekendOtHours(emp.id, pay202SelectedPeriod);   // weekend shifts are all overtime
     const standardHours = days.length * 8;
     // Hourly rate = Monthly Rate x 12 / 52 / 40 (annualise -> weekly -> hourly based on 40-hr week).
     const hourlyRate = basicRate * 12 / 52 / 40;
