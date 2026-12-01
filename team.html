@@ -2761,7 +2761,7 @@ async function generateReport(){
             var added = 0, used = 0;
             ev.forEach(function(x){
               bal += (x.add || 0) - (x.use || 0); added += x.add || 0; used += x.use || 0;
-              var fut = x.d > todayStr ? ' <span class="tag' + (x.o ? '' : ' up') + '">' + (x.o ? 'Booked' : 'Upcoming') + '</span>' : '';
+              var fut = x.d > todayStr ? '<br><span class="tag' + (x.o ? '' : ' up') + '">' + (x.o ? 'Booked' : 'Upcoming') + '</span>' : '';
               rows += '<tr><td class="nw">' + fmtDay(x.d) + fut + '</td><td>' + x.lbl + '</td><td class="n pos">' + (x.add ? '+' + h2(x.add) : '') + '</td><td class="n">' + (x.use ? '−' + h2(x.use) : '') + '</td><td class="n"' + (bal < 0 ? ' style="color:#c9271d"' : '') + '>' + h2(bal) + '</td></tr>';
             });
             return '<div class="rbt">' + esc(t) + '</div><table class="rb"><colgroup><col style="width:21%"><col><col style="width:12%"><col style="width:12%"><col style="width:17%"></colgroup><thead><tr><th>Date</th><th>Detail</th><th class="n">Added</th><th class="n">Used</th><th class="n">Balance (Hrs)</th></tr></thead><tbody>' + rows + '</tbody>'
@@ -2821,7 +2821,7 @@ async function generateReport(){
       + 'td{padding:6px 8px;border-bottom:1px solid #e9ecf3;vertical-align:top}tfoot td{font-weight:700;background:#f7f9fd;border-top:2px solid #d6dcea}'
       + '.n{text-align:right;white-space:nowrap}.nw{white-space:nowrap}.b{font-weight:700}.dd{color:#8a91a5;font-weight:400;font-size:10.5px}.th2{text-transform:none;font-weight:500;letter-spacing:0;color:#8a91a5}'
       + '.neg{color:#c9271d}.note{color:#5b6478;font-size:11px}.none{font-size:12px;color:#8a91a5;font-style:italic}'
-      + '.tag{font-size:9px;background:#fff1e3;color:#c26f00;border-radius:4px;padding:1px 5px;font-weight:700;text-transform:uppercase}'
+      + '.tag{display:inline-block;margin-top:3px;font-size:9px;background:#fff1e3;color:#c26f00;border-radius:4px;padding:1px 5px;font-weight:700;text-transform:uppercase}'
       + '.st{font-size:10px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}.st.approved{background:#e6f6ec;color:#1a8a4b}.st.pending{background:#fff4e0;color:#b86b00}.st.declined{background:#ffe9e8;color:#c9271d}.st.cancelled{background:#f0f1f5;color:#5b6478}'
       + '.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0 4px}.kpi{border:1px solid #e1e6f0;border-radius:10px;padding:10px 12px;background:#f8faff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.kv{font-size:20px;font-weight:800;color:#0f1b3d}.kl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:#5b6478;margin-top:2px}.ks{font-size:10px;color:#8a91a5;margin-top:1px}'
       + 'h3{font-size:13px;margin:20px 0 2px;color:#0f1b3d}.rbt{font-size:10.5px;font-weight:700;color:#5b6478;text-transform:uppercase;letter-spacing:.4px;margin:10px 0 4px}.rbp{padding-bottom:4px;border-bottom:1px dashed #e1e6f0}.pos{color:#1a8a4b}table.rb{table-layout:fixed}table.rb td{overflow-wrap:anywhere}.tag.up{background:#eef2fa;color:#3d4660}tr.open td{background:#fbfcfe}'
