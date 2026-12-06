@@ -3782,17 +3782,33 @@ async function addSalaryLoan(){
   if(isNaN(principal) || principal <= 0){ alert('Please enter a valid loan amount.'); return; }
   if(isNaN(inst) || inst < 1){ alert('Please enter a valid number of installments.'); return; }
   if(!startP){ alert('Please choose a start pay period.'); return; }
-  const { error } = await sb.from('salary_loans').insert({
-    employee_id: empId, loan_name: name || 'Salary Loan',
-    principal: principal, currency: cur, installments: inst,
-    start_period: startP + '-01'
-  });
+  var row = { employee_id: empId, loan_name: name || 'Salary Loan', principal: principal, currency: cur, installments: inst, start_period: startP + '-01' };
+  if(LOAN_EDIT_ID){
+    var old = SALARY_LOANS.find(function(l){ return l.id === LOAN_EDIT_ID; });
+    var paidN = old ? loanPaidSummary(old).count : 0;
+    if(paidN > 0 && !confirm(paidN + ' instalment' + (paidN !== 1 ? 's have' : ' has') + ' already been paid in Pay Run.\n\nSaving recalculates the whole schedule (per-period amount, Progress and Outstanding). Amounts already paid in closed periods are not changed.\n\nSave the changes?')) return;
+    const { error: uerr } = await sb.from('salary_loans').update(row).eq('id', LOAN_EDIT_ID);
+    if(uerr){ alert('Could not save loan: ' + uerr.message); return; }
+    LOAN_EDIT_ID = null;
+    await loadSalaryLoans();
+    return;
+  }
+  const { error } = await sb.from('salary_loans').insert(row);
   if(error){ alert('Could not add loan: ' + error.message); return; }
   document.getElementById('loanNameInput').value = '';
   document.getElementById('loanPrincipalInput').value = '';
   document.getElementById('loanInstallmentsInput').value = '';
   await loadSalaryLoans();
 }
+
+// Edit an existing loan: the Add Salary Loan card switches to edit mode, filled with the loan's details
+let LOAN_EDIT_ID = null;
+function editSalaryLoan(id){
+  LOAN_EDIT_ID = id;
+  renderLoansPanel();
+  var c = document.getElementById('loansBody'); if(c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function cancelLoanEdit(){ LOAN_EDIT_ID = null; renderLoansPanel(); }
 
 async function deleteSalaryLoan(id){
   if(!confirm('Remove this loan and its remaining deductions?')) return;
@@ -3831,7 +3847,7 @@ function renderLoansPanel(){
     var lastAmt = loanInstallmentAmount(l, total);
     var pct = total ? Math.round(paid/total*100) : 0;
     var bar = '<div style="height:4px;background:var(--surface-3);border-radius:2px;margin-top:4px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--blue)"></div></div>';
-    return '<tr>'
+    return '<tr' + (l.id === LOAN_EDIT_ID ? ' style="background:#fff8e6"' : '') + '>'
       + '<td>' + (emp ? emp.name : 'Unknown') + '</td>'
       + '<td>' + (l.loan_name || "—") + '</td>'
       + '<td style="text-align:right">' + sym + fmtMoney(l.principal) + '</td>'
@@ -3841,32 +3857,36 @@ function renderLoansPanel(){
       + '<td style="text-align:center">' + fmtPeriodLabel(l.start_period) + '</td>'
       + '<td>' + status + bar + '</td>'
       + '<td style="text-align:right">' + sym + fmtMoney(Math.max(0, Math.round(((parseFloat(l.principal)||0) - paidSum.amount)*100)/100)) + '</td>'
-      + '<td><button class="del-btn" title="Remove" onclick="deleteSalaryLoan(' + JSON.stringify(l.id) + ')">✕</button></td>'
+      + '<td style="white-space:nowrap"><button class="del-btn" title="Edit" style="margin-right:4px" onclick="editSalaryLoan(' + JSON.stringify(l.id) + ')">✎</button><button class="del-btn" title="Remove" onclick="deleteSalaryLoan(' + JSON.stringify(l.id) + ')">✕</button></td>'
       + '</tr>';
   }).join('');
 
-  var opts = empOptions('', null);
+  var ed = LOAN_EDIT_ID ? SALARY_LOANS.find(function(l){ return l.id === LOAN_EDIT_ID; }) : null;
+  if(LOAN_EDIT_ID && !ed) LOAN_EDIT_ID = null;
+  var opts = empOptions(ed ? ed.employee_id : '', null);
+  var q = function(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); };
   var emptyMsg = SALARY_LOANS.length === 0 ? 'No loans recorded yet.' : 'All loans are fully paid.';
   var empty = '<tr><td colspan="10" style="text-align:center;color:var(--text-3);padding:16px">' + emptyMsg + '</td></tr>';
 
   container.innerHTML = ''
     + '<div class="card" style="margin-bottom:16px">'
-    +   '<div class="card-header"><span class="card-title">Add Salary Loan</span>'
-    +   '<span class="rec-count">Deduction per period = loan amount ÷ installments</span></div>'
+    +   '<div class="card-header"><span class="card-title">' + (ed ? 'Edit Salary Loan' : 'Add Salary Loan') + '</span>'
+    +   '<span class="rec-count">' + (ed ? 'Change any detail, then Save Changes' : 'Deduction per period = loan amount ÷ installments') + '</span></div>'
     +   '<div class="card-body" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Employee</label>'
     +       '<select class="search-box" id="loanEmployeeSelect" style="min-width:170px"><option value="">Choose Employee</option>' + opts + '</select></div>'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Loan Name</label>'
-    +       '<input type="text" class="search-box" id="loanNameInput" placeholder="e.g. Laptop Loan" style="width:170px"></div>'
+    +       '<input type="text" class="search-box" id="loanNameInput" placeholder="e.g. Laptop Loan" style="width:170px" value="' + (ed ? q(ed.loan_name) : '') + '"></div>'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Amount</label>'
-    +       '<input type="text" inputmode="decimal" class="search-box" id="loanPrincipalInput" placeholder="0.00" style="width:110px" onblur="fmt2(this)"></div>'
+    +       '<input type="text" inputmode="decimal" class="search-box" id="loanPrincipalInput" placeholder="0.00" style="width:110px" onblur="fmt2(this)" value="' + (ed ? fmtMoney(ed.principal) : '') + '"></div>'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Currency</label>'
-    +       '<select class="search-box" id="loanCurrencySelect" style="width:80px"><option value="PHP">PHP</option><option value="USD">USD</option></select></div>'
+    +       '<select class="search-box" id="loanCurrencySelect" style="width:80px"><option value="PHP">PHP</option><option value="USD"' + (ed && ed.currency === 'USD' ? ' selected' : '') + '>USD</option></select></div>'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Installments</label>'
-    +       '<input type="number" min="1" class="search-box" id="loanInstallmentsInput" placeholder="e.g. 6" style="width:100px"></div>'
+    +       '<input type="number" min="1" class="search-box" id="loanInstallmentsInput" placeholder="e.g. 6" style="width:100px" value="' + (ed ? q(ed.installments) : '') + '"></div>'
     +     '<div><label class="wk-label" style="display:block;margin-bottom:4px">Start Pay Period</label>'
-    +       '<input type="month" class="search-box" id="loanStartPeriodInput" min="' + MIN_OPEN_PERIOD + '" value="' + pay202SelectedPeriod + '" style="width:150px"></div>'
-    +     '<button class="io-btn primary" onclick="addSalaryLoan()">+ Add Loan</button>'
+    +       '<input type="month" class="search-box" id="loanStartPeriodInput"' + (ed ? '' : ' min="' + MIN_OPEN_PERIOD + '"') + ' value="' + (ed ? ed.start_period.slice(0, 7) : pay202SelectedPeriod) + '" style="width:150px"></div>'
+    +     (ed ? '<button class="io-btn primary" onclick="addSalaryLoan()">Save Changes</button><button class="io-btn" onclick="cancelLoanEdit()">Cancel</button>'
+             : '<button class="io-btn primary" onclick="addSalaryLoan()">+ Add Loan</button>')
     +   '</div>'
     + '</div>'
     + '<div class="card">'
@@ -3877,7 +3897,7 @@ function renderLoansPanel(){
     +       '<th>Employee</th><th>Loan</th><th style="text-align:right">Amount</th>'
     +       '<th style="text-align:center">Cur</th><th style="text-align:right">Per Period</th>'
     +       '<th style="text-align:center">Terms</th><th style="text-align:center">Starts</th>'
-    +       '<th>Progress</th><th style="text-align:right">Outstanding</th><th style="width:40px"></th>'
+    +       '<th>Progress</th><th style="text-align:right">Outstanding</th><th style="width:64px"></th>'
     +     '</tr></thead><tbody>' + (rows || empty) + '</tbody></table>'
     +   '</div></div>'
     + '</div>';
