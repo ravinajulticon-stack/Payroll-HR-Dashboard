@@ -1911,6 +1911,7 @@ async function authSignIn(){
   AUTH_USER = data.user;
   showApp();
   await bootApp();
+  if(!ovLoaded) loadOverviewData(); // overview waits for sign-in
 }
 
 async function authSignOut(){
@@ -6175,7 +6176,7 @@ setTimeout(openOnActivePeriod, 900);
 setTimeout(function(){ if(typeof backfillLeaveSeeds === "function") backfillLeaveSeeds(); }, 2200);
 
 initMonthPickers();
-setTimeout(function(){ if(!ovLoaded) loadOverviewData(); }, 1200);
+setTimeout(function(){ if(!ovLoaded && AUTH_USER) loadOverviewData(); }, 1200); // only load once signed in
 watchDatePickers();
 setTimeout(syncMonthPickerLabels, 800);
 
