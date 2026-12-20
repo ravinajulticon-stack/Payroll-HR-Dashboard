@@ -2752,11 +2752,11 @@ function renderTimesheetGrid(){
       totalOt += dayOtHours(emp.id, d.date, hrs, entry && entry.source);
       const val = entry ? entry.hours_worked : '';
       const leave = leaveOn(emp.id, d.date);
-      const badge = leave ? (() => {
+      const badge = leavesOn(emp.id, d.date).map(leave => {
         const info = leaveTypeInfo(leave.leave_type);
         const abbrev = leave.leave_type.split(' ').map(w => w[0]).join('').toUpperCase();
         return `<div class="ts-leave-badge ${info.paid ? 'ts-leave-paid' : 'ts-leave-unpaid'}" title="${leave.leave_type} \u2014 ${fmtHrs(parseFloat(leave.hours)||0)}h${leave.note ? ': ' + leave.note.replace(/"/g,'&quot;') : ''}">${abbrev} ${fmtHrs(parseFloat(leave.hours)||0)}h</div>`;
-      })() : '';
+      }).join('');
       const holCls = holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '');
       const phBadge = holidayAutoHrs(emp, d.date, entry, leave) ? `<div class="ts-leave-badge ts-leave-paid" title="Public Holiday \u2014 paid 8h automatically. Enter hours only if they worked it (Double Pay).">PH 8h</div>` : '';
       if(entry && entry.source === 'clock') return `<td${holCls}><input class="ts-clock-in" type="number" value="${val}" readonly title="From clock-in (approved overtime only). To change, edit the shift in My Timesheet \u2192 My Team.">${badge}${phBadge}</td>`;
@@ -2848,8 +2848,7 @@ function gridDaysInPeriod(periodStr){
 }
 function dayOtHours(employeeId, dateStr, workedHrs, source){
   if(isWeekendOt(dateStr)) return Math.round((workedHrs || 0) * 100) / 100;
-  const lv = leaveOn(employeeId, dateStr), info = lv ? leaveTypeInfo(lv.leave_type) : null;
-  const paid = (info && info.paid) ? (parseFloat(lv.hours) || 0) : 0;
+  const paid = leaveHrsOn(employeeId, dateStr).paid;
   return Math.max(0, Math.round(((workedHrs || 0) + paid - 8) * 100) / 100);
 }
 // A weekday VIC public holiday is paid as 8 hrs when the person has no hours and no leave recorded that day
@@ -2863,6 +2862,13 @@ function holidayAutoHrs(emp, dateStr, entry, leave){
 }
 function isoLocal(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function leaveOn(employeeId, dateStr){ return LEAVE_ENTRIES.find(l => l.employee_id === employeeId && l.leave_date === dateStr) || null; }
+// A day can hold more than one leave type (e.g. 5.33 hrs Annual + 2.67 hrs Unpaid)
+function leavesOn(employeeId, dateStr){ return LEAVE_ENTRIES.filter(l => l.employee_id === employeeId && l.leave_date === dateStr); }
+function leaveHrsOn(employeeId, dateStr){
+  let paid = 0, unpaid = 0;
+  leavesOn(employeeId, dateStr).forEach(l => { const h = parseFloat(l.hours) || 0; if(leaveTypeInfo(l.leave_type).paid) paid += h; else unpaid += h; });
+  return { paid, unpaid };
+}
 
 async function loadLeaveEntries(){
   const { data, error } = await sb.from('leave_entries').select('*');
@@ -2932,7 +2938,7 @@ async function addLeaveEntry(){
   }
 
   const rows = dates.map(d => ({ employee_id: employeeId, leave_date: d, leave_type: leaveType, hours, note, updated_at: new Date().toISOString() }));
-  const { error } = await sb.from('leave_entries').upsert(rows, { onConflict: 'employee_id,leave_date' });
+  const { error } = await sb.from('leave_entries').upsert(rows, { onConflict: 'employee_id,leave_date,leave_type' });
   if(error){ alert('Could not save leave: ' + error.message); return; }
 
   document.getElementById('leaveStartDateInput').value = '';
@@ -5381,9 +5387,8 @@ async function markAsPaid(empId){
     const entry=TIMESHEET_ENTRIES.find(t=>t.employee_id===emp.id&&t.work_date===d.date);
     const workedHrs=entry?(parseFloat(entry.hours_worked)||0):0;
     totalOt+=dayOtHours(emp.id,d.date,workedHrs,entry&&entry.source);
-    const leave=leaveOn(emp.id,d.date); const info=leave?leaveTypeInfo(leave.leave_type):null;
-    const paidHrs=(info&&info.paid)?(parseFloat(leave.hours)||0):0;
-    const unpaidHrs=(info&&!info.paid)?(parseFloat(leave.hours)||0):0;
+    const leave=leaveOn(emp.id,d.date); const lh=leaveHrsOn(emp.id,d.date);
+    const paidHrs=lh.paid, unpaidHrs=lh.unpaid;
     regularHours+=Math.min(workedHrs+paidHrs+holidayAutoHrs(emp,d.date,entry,leave),8); unpaidLeaveHours+=unpaidHrs;
   });
   totalOt+=weekendOtHours(emp.id,pay202SelectedPeriod);
@@ -5900,9 +5905,9 @@ function renderPay202(){
       totalOt += dayOtHours(emp.id, d.date, workedHrs, entry && entry.source);
 
       const leave = leaveOn(emp.id, d.date);
-      const info = leave ? leaveTypeInfo(leave.leave_type) : null;
-      const paidLeaveHrs   = (info && info.paid)  ? (parseFloat(leave.hours) || 0) : 0;
-      const unpaidLeaveHrs = (info && !info.paid) ? (parseFloat(leave.hours) || 0) : 0;
+      const lh = leaveHrsOn(emp.id, d.date);   // all leave that day (paid and unpaid can both apply)
+      const paidLeaveHrs   = lh.paid;
+      const unpaidLeaveHrs = lh.unpaid;
 
       regularHours     += Math.min(workedHrs + paidLeaveHrs + holidayAutoHrs(emp, d.date, entry, leave), 8);
       unpaidLeaveHours += unpaidLeaveHrs;
