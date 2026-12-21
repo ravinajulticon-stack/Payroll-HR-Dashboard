@@ -548,6 +548,8 @@ body {
 .ts-grid-table td input{ width:48px; text-align:center; padding:5px 4px; }
 .ts-grid-table td.ts-weekend{ background:rgba(0,0,0,0.02); }
 .ts-grid-table th.ts-weekend{ background:#efe9ff; color:#5b2fd0; } .ts-grid-table td.ts-weekend{ background:#f8f5ff; }
+.ts-lv{ margin-top:3px; } .ts-lv-bar{ display:flex; height:5px; border-radius:3px; overflow:hidden; margin:0 4px; background:#eef1f6; } .ts-lv-bar i{ display:block; height:100%; } .ts-lv-bar i.p{ background:#34c759; } .ts-lv-bar i.u{ background:#ff9500; } .ts-lv-bar i.ph{ background:#5ac8fa; }
+.ts-lv-lbl{ font-size:8.5px; font-weight:700; color:#5b6478; line-height:11px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ts-leave-badge{ position:absolute; bottom:1px; left:1px; right:1px; font-size:8px; font-weight:700; padding:1px 2px; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; pointer-events:none; }
 .ts-leave-paid{ background:rgba(48,209,88,0.18); color:#248a3d; }
 .ts-leave-unpaid{ background:rgba(255,159,10,0.18); color:#a35b00; }
@@ -2752,14 +2754,15 @@ function renderTimesheetGrid(){
       totalOt += dayOtHours(emp.id, d.date, hrs, entry && entry.source);
       const val = entry ? entry.hours_worked : '';
       const leave = leaveOn(emp.id, d.date);
-      const dayLeaves = leavesOn(emp.id, d.date);   // two leave types on one day stack, one above the other
-      const badge = dayLeaves.map((leave, li) => {
-        const info = leaveTypeInfo(leave.leave_type);
-        const abbrev = leave.leave_type.split(' ').map(w => w[0]).join('').toUpperCase();
-        return `<div class="ts-leave-badge ${info.paid ? 'ts-leave-paid' : 'ts-leave-unpaid'}"${li ? ` style="bottom:${1 + li * 13}px"` : ''} title="${leave.leave_type} \u2014 ${fmtHrs(parseFloat(leave.hours)||0)}h${leave.note ? ': ' + leave.note.replace(/"/g,'&quot;') : ''}">${abbrev} ${fmtHrs(parseFloat(leave.hours)||0)}h</div>`;
-      }).join('');
-      const holCls = (holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '')) + (dayLeaves.length > 1 ? ` style="padding-bottom:${4 + dayLeaves.length * 13}px"` : '');
-      const phBadge = holidayAutoHrs(emp, d.date, entry, leave) ? `<div class="ts-leave-badge ts-leave-paid" title="Public Holiday \u2014 paid 8h automatically. Enter hours only if they worked it (Double Pay).">PH 8h</div>` : '';
+      const dayLeaves = leavesOn(emp.id, d.date);
+      // Leave / public holiday under the hours box: a colour bar split by hours (green paid, orange unpaid, blue PH) + short label
+      const lvParts = dayLeaves.map(l => ({ k: leaveTypeInfo(l.leave_type).paid ? 'p' : 'u', h: parseFloat(l.hours) || 0,
+        lbl: l.leave_type.split(' ').map(w => w[0]).join('').toUpperCase(), tip: l.leave_type + ' \u2014 ' + fmtHrs(parseFloat(l.hours) || 0) + 'h' + (l.note ? ': ' + l.note : '') }));
+      if(holidayAutoHrs(emp, d.date, entry, leave)) lvParts.push({ k: 'ph', h: 8, lbl: 'PH', tip: 'Public Holiday \u2014 paid 8h automatically. Enter hours only if they worked it (Double Pay).' });
+      const lvTot = lvParts.reduce((a, x) => a + x.h, 0) || 1;
+      const badge = lvParts.length ? `<div class="ts-lv" title="${lvParts.map(x => x.tip).join(' | ').replace(/"/g,'&quot;')}"><div class="ts-lv-bar">${lvParts.map(x => `<i class="${x.k}" style="width:${(x.h / lvTot * 100).toFixed(1)}%"></i>`).join('')}</div><div class="ts-lv-lbl">${lvParts.map(x => x.lbl + ' ' + fmtHrs(x.h)).join(' \u00b7 ')}</div></div>` : '';
+      const holCls = holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '');
+      const phBadge = '';
       if(entry && entry.source === 'clock') return `<td${holCls}><input class="ts-clock-in" type="number" value="${val}" readonly title="From clock-in (approved overtime only). To change, edit the shift in My Timesheet \u2192 My Team.">${badge}${phBadge}</td>`;
       return `<td${holCls}><input type="number" step="0.5" min="0" placeholder="\u2014" value="${val}" onchange="updateTimesheetHours('${emp.id}','${d.date}',this.value)">${badge}${phBadge}</td>`;
     }).join('');
