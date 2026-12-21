@@ -2752,12 +2752,13 @@ function renderTimesheetGrid(){
       totalOt += dayOtHours(emp.id, d.date, hrs, entry && entry.source);
       const val = entry ? entry.hours_worked : '';
       const leave = leaveOn(emp.id, d.date);
-      const badge = leavesOn(emp.id, d.date).map(leave => {
+      const dayLeaves = leavesOn(emp.id, d.date);   // two leave types on one day stack, one above the other
+      const badge = dayLeaves.map((leave, li) => {
         const info = leaveTypeInfo(leave.leave_type);
         const abbrev = leave.leave_type.split(' ').map(w => w[0]).join('').toUpperCase();
-        return `<div class="ts-leave-badge ${info.paid ? 'ts-leave-paid' : 'ts-leave-unpaid'}" title="${leave.leave_type} \u2014 ${fmtHrs(parseFloat(leave.hours)||0)}h${leave.note ? ': ' + leave.note.replace(/"/g,'&quot;') : ''}">${abbrev} ${fmtHrs(parseFloat(leave.hours)||0)}h</div>`;
+        return `<div class="ts-leave-badge ${info.paid ? 'ts-leave-paid' : 'ts-leave-unpaid'}"${li ? ` style="bottom:${1 + li * 13}px"` : ''} title="${leave.leave_type} \u2014 ${fmtHrs(parseFloat(leave.hours)||0)}h${leave.note ? ': ' + leave.note.replace(/"/g,'&quot;') : ''}">${abbrev} ${fmtHrs(parseFloat(leave.hours)||0)}h</div>`;
       }).join('');
-      const holCls = holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '');
+      const holCls = (holidayName[d.date] ? ' class="ts-holiday"' : (d.weekend ? ' class="ts-weekend"' : '')) + (dayLeaves.length > 1 ? ` style="padding-bottom:${4 + dayLeaves.length * 13}px"` : '');
       const phBadge = holidayAutoHrs(emp, d.date, entry, leave) ? `<div class="ts-leave-badge ts-leave-paid" title="Public Holiday \u2014 paid 8h automatically. Enter hours only if they worked it (Double Pay).">PH 8h</div>` : '';
       if(entry && entry.source === 'clock') return `<td${holCls}><input class="ts-clock-in" type="number" value="${val}" readonly title="From clock-in (approved overtime only). To change, edit the shift in My Timesheet \u2192 My Team.">${badge}${phBadge}</td>`;
       return `<td${holCls}><input type="number" step="0.5" min="0" placeholder="\u2014" value="${val}" onchange="updateTimesheetHours('${emp.id}','${d.date}',this.value)">${badge}${phBadge}</td>`;
